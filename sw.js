@@ -1,5 +1,5 @@
 /* MUPGLOBAL SARL – Pompage solaire : disponible hors connexion, mise à jour automatique quand Internet est disponible */
-const CACHE = "mupglobal-pompe-202612022332";
+const CACHE = "mupglobal-pompe-202612022338";
 const FILES = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./icon-maskable-192.png", "./icon-maskable-512.png", "./apple-touch-icon.png", "./installer.html", "./qr-installer.png"];
 /* cache: "reload" : la nouvelle version est téléchargée du serveur, jamais reprise du cache du navigateur */
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting())); });
