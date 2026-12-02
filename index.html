@@ -3888,7 +3888,7 @@ setInterval(rbCheck, 6 * 3600 * 1000);
 <script>"use strict";
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost"))
 {
-    var APP_BUILD = "mupglobal-pompe-202612022300"; /* même numéro que sw.js, changé à chaque publication */
+    var APP_BUILD = "mupglobal-pompe-202612022312"; /* même numéro que sw.js, changé à chaque publication */
     navigator.serviceWorker.register("sw.js").catch(function () { });
     /* nouvelle version téléchargée en arrière-plan : proposer de l'ouvrir tout de suite */
     navigator.serviceWorker.addEventListener("message", function (ev) {
