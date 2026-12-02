@@ -7,8 +7,22 @@ self.addEventListener("fetch", (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== "GET" || u.origin !== location.origin) return;
   if (e.request.mode === "navigate") {
+    /* démarrage immédiat : la version enregistrée s'ouvre tout de suite, la nouvelle se télécharge en arrière-plan
+       et s'applique au démarrage suivant (ou tout de suite si l'utilisateur touche « Mettre à jour ») */
     const key = /installer\.html$/.test(u.pathname) ? "./installer.html" : "./index.html";
-    e.respondWith(fetch(e.request).then((r) => { if (r.ok) { const cp = r.clone(); caches.open(CACHE).then((c) => c.put(key, cp)); } return r; }).catch(() => caches.match(key)));
+    const net = caches.open(CACHE).then((c) => c.match(key).then((old) => fetch(e.request, { cache: "no-cache" }).then((r) => {
+      if (!r.ok) return r;
+      const tag = (x) => x && (x.headers.get("etag") || x.headers.get("last-modified") || "");
+      const changed = old && tag(old) && tag(r) && tag(old) !== tag(r);
+      return c.put(key, r.clone()).then(() => {
+        if (changed) self.clients.matchAll({ type: "window" }).then((cs) => cs.forEach((w) => w.postMessage({ type: "mupglobal-maj" })));
+        return r;
+      });
+    })));
+    e.respondWith(caches.match(key).then((m) => {
+      if (m) { e.waitUntil(net.catch(() => {})); return m; }
+      return net.catch(() => caches.match(key));
+    }));
     return;
   }
   e.respondWith(caches.match(e.request).then((m) => m || fetch(e.request).then((r) => { const cp = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, cp)); return r; })));
