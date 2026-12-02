@@ -3078,10 +3078,48 @@ setInterval(rbCheck, 6 * 3600 * 1000);
 <script>"use strict";
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost"))
 {
+    var APP_BUILD = "mupglobal-pompe-202612022020"; /* même numéro que sw.js, changé à chaque publication */
     navigator.serviceWorker.register("sw.js").catch(function () { });
     /* nouvelle version téléchargée en arrière-plan : proposer de l'ouvrir tout de suite */
     navigator.serviceWorker.addEventListener("message", function (ev) {
-        if (!ev.data || ev.data.type !== "mupglobal-maj" || document.getElementById("majbar"))
+        if (ev.data && ev.data.type === "mupglobal-maj")
+            majBar();
+    });
+    /* l'application installée est souvent reprise en mémoire sans être rechargée : la page vérifie elle-même
+       la version publiée à l'ouverture, au retour au premier plan et au retour d'Internet */
+    var majLast = 0;
+    function majCheck() {
+        if (!navigator.onLine || Date.now() - majLast < 60000 || document.getElementById("majbar"))
+            return;
+        majLast = Date.now();
+        fetch("sw.js?maj=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (t) {
+            var m = /mupglobal-pompe-(\d{12})/.exec(t || "");
+            if (m && m[1] > APP_BUILD.slice(-12))
+                majBar();
+        }).catch(function () { });
+    }
+    /* « Mettre à jour » : télécharge la nouvelle page, la range dans le stockage hors ligne, puis recharge */
+    function majApply(bt) {
+        bt.disabled = true;
+        bt.textContent = "…";
+        var done = function () { location.reload(); };
+        navigator.serviceWorker.getRegistration().then(function (reg) { return reg ? reg.update().catch(function () { }) : null; }).catch(function () { }).then(function () {
+            return fetch("index.html?maj=" + Date.now(), { cache: "reload" });
+        }).then(function (r) {
+            if (!r || !r.ok || !window.caches)
+                return;
+            return caches.keys().then(function (ks) {
+                return Promise.all(ks.filter(function (k) { return k.indexOf("mupglobal-pompe-") === 0; }).map(function (k) {
+                    return caches.open(k).then(function (c) { return c.put("./index.html", r.clone()); });
+                }));
+            });
+        }).catch(function () { }).then(done, done);
+    }
+    setTimeout(majCheck, 4000);
+    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") setTimeout(majCheck, 1500); });
+    window.addEventListener("online", function () { setTimeout(majCheck, 2000); });
+    function majBar() {
+        if (document.getElementById("majbar"))
             return;
         var d = document.createElement("div");
         d.id = "majbar";
@@ -3093,11 +3131,11 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || location.
         bt.type = "button";
         bt.textContent = typeof tr === "function" ? tr("Mettre à jour") : "Mettre à jour";
         bt.style.cssText = "border:0;border-radius:10px;padding:8px 12px;background:#F2B705;color:#1d1d1d;font-weight:700";
-        bt.onclick = function () { location.reload(); };
+        bt.onclick = function () { majApply(bt); };
         d.appendChild(t);
         d.appendChild(bt);
         document.body.appendChild(d);
-    });
+    }
 }
 </script>
 </html>
