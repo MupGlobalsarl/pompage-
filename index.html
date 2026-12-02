@@ -1964,16 +1964,16 @@ function terText() {
 
 /* ---------- essai de réception (méthode inspirée de la CEI 62253 : débit mesuré en fonction de l'éclairement, à HMT connue) ----------
    Débit attendu pour un éclairement G (W/m², dans le plan des modules) et une HMT H, avec le même modèle que la simulation heure par heure :
-   puissance utile = Pc × G/1000 × pertes ; débit nul sous le seuil de démarrage, puis linéaire jusqu'au débit maximal du moteur à cette HMT.
+   puissance utile = Pc × G/1000 × pertes ; débit nul sous le seuil de démarrage, puis courbe bombée (calée sur Grundfos SQFlex) jusqu'au débit maximal du moteur à cette HMT.
    Points retenus pour la réception : G ≥ 400 W/m² (sous ce seuil, le débit est trop sensible au démarrage de la pompe). */
 const REC_GMIN = 400;
 function recQ(G, H) {
-    const p = S.cmp && S.cmp.sel >= 0 ? S.cmp.p[S.cmp.sel] : null, h0 = p && p.hmax > R.HMT ? p.hmax : 1.45 * R.HMT;
+    const p = S.cmp && S.cmp.sel >= 0 ? S.cmp.p[S.cmp.sel] : null, h0 = p && p.hmax > R.HMT ? p.hmax : SIM_H0 * R.HMT;
     const pfull = R.QMAXP * 2.725 * R.HMT / (S.etavfd * S.etamp), qm = R.QMAXP * R.HMT / H;
-    const rho = R.DC ? 0.15 : Math.min(0.8, 0.4 * Math.pow(H / h0, 1.5)), pthr = rho * pfull, pin = R.PPV * G / 1000 * S.kpv;
+    const rho = simRho(H, h0, R.DC), pthr = rho * pfull, pin = R.PPV * G / 1000 * S.kpv;
     if (!(pin > pthr))
         return 0;
-    return Math.min(qm * (pin - pthr) / (pfull - pthr), qm, S.qfor > 0 ? S.qfor : Infinity);
+    return Math.min(qm * simU((pin - pthr) / (pfull - pthr), R.DC), qm, S.qfor > 0 ? S.qfor : Infinity);
 }
 function recEval() {
     if (!(R.PPV > 0 && R.HMT > 0 && R.QMAXP > 0))
@@ -2046,8 +2046,15 @@ function recText() {
    Le moteur de calcul fait un bilan sur la journée. Ici, la journée type de chaque mois est simulée par pas de 10 min :
    ensoleillement en forme de sinus entre le lever et le coucher du soleil (durée du jour selon la latitude), puissance du champ PV,
    et seuil de démarrage de la pompe : en dessous d'une certaine puissance, la pompe tourne sans atteindre la HMT et ne débite rien.
-   Seuil (pompe centrifuge) = 0,4 × (HMT / H0)^1,5 de la puissance pleine, H0 = hauteur à débit nul :
-   HMT maximale de la pompe retenue au comparateur, sinon 1,45 × HMT. Pompe DC volumétrique : seuil 15 %. */
+   Seuil (pompe centrifuge) = 1,05 × (HMT / H0)^1,5 de la puissance pleine (au plus 85 %), H0 = hauteur à débit nul :
+   HMT maximale de la pompe retenue au comparateur, sinon 2 × HMT. Au-dessus du seuil, débit = Qmax × u^0,6
+   (u = part de la plage seuil → pleine puissance) : la courbe débit-puissance d'une pompe centrifuge est bombée.
+   Calage du 2 décembre 2026 sur 40 courbes (7 pompes) relevées dans la documentation Grundfos SQFlex (10.2024) :
+   volume journalier simulé entre −32 % et +16 % du volume obtenu avec la vraie courbe, 0,96 en moyenne.
+   Pompe DC volumétrique : seuil 15 %, débit proportionnel à la puissance. */
+const SIM_A = 1.05, SIM_B = 1.5, SIM_K = 0.6, SIM_H0 = 2;
+const simRho = (H, h0, dc) => dc ? 0.15 : Math.min(0.85, SIM_A * Math.pow(H / h0, SIM_B));
+const simU = (u, dc) => dc ? u : Math.pow(Math.max(0, Math.min(1, u)), SIM_K);
 function simDay(st, R, i, k, noThr) {
     const lat = st.geo && isFinite(st.geo.lat) ? st.geo.lat : -11.66, n = GPS_N[i] || (15 + 30 * i);
     const dl = 23.44 * Math.PI / 180 * Math.sin(2 * Math.PI * (284 + n) / 365), phi = lat * Math.PI / 180;
@@ -2058,8 +2065,8 @@ function simDay(st, R, i, k, noThr) {
     const gp = hsp * Math.PI / (2 * L);
     const pfull = R.QMAXP * 2.725 * R.HMT / (st.etavfd * st.etamp); /* puissance PV (W) qui donne le débit max du moteur */
     const p = st.cmp && st.cmp.sel >= 0 ? st.cmp.p[st.cmp.sel] : null;
-    const h0 = p && p.hmax > R.HMT ? p.hmax : 1.45 * R.HMT;
-    const rho = noThr ? 0 : R.DC ? 0.15 : Math.min(0.8, 0.4 * Math.pow(R.HMT / h0, 1.5)), pthr = rho * pfull / st.kpv;
+    const h0 = p && p.hmax > R.HMT ? p.hmax : SIM_H0 * R.HMT;
+    const rho = noThr ? 0 : simRho(R.HMT, h0, R.DC), pthr = rho * pfull / st.kpv;
     const qcap = Math.min(R.QMAXP, st.qfor), dt = 1 / 6;
     let v = 0, h = 0, a = null, b = null;
     for (let t = t0 + dt / 2; t < t0 + L; t += dt) {
@@ -2067,7 +2074,8 @@ function simDay(st, R, i, k, noThr) {
         const pin = ppv * st.kpv;
         if (pin <= pthr * st.kpv)
             continue;
-        let q = R.QMAXP * (pin - pthr * st.kpv) / (pfull - pthr * st.kpv);
+        const u = (pin - pthr * st.kpv) / (pfull - pthr * st.kpv);
+        let q = R.QMAXP * (noThr ? u : simU(u, R.DC));
         q = Math.min(q, qcap);
         if (q <= 0)
             continue;
@@ -2130,7 +2138,7 @@ function simCard() {
         + kv("Énergie perdue au démarrage et par faible soleil (matin et soir)", `${n0(X.loss * 100)} %`)
         + (X.ecr > 0.005 ? kv("Énergie écrêtée à midi (champ PV au-dessus de la puissance du moteur)", `${n0(X.ecr * 100)} %`) : "")
         + `<div class="tbl" style="margin-top:6px"><table><tr><th>Mois</th><th>Besoin</th><th>Bilan jour</th><th>Simulation</th><th>Pompage</th></tr>${X.rows.map((r) => `<tr><td>${r.mois}</td><td>${n1(r.besoin)}</td><td>${n1(r.jour)}</td><td${r.besoin > 0 && r.sim < r.besoin ? ' style="color:var(--ko);font-weight:700"' : ""}>${n1(r.sim)}</td><td>${n1(r.h)} h</td></tr>`).join("")}</table></div>`
-        + `<p class="small muted" style="margin:6px 0 0">m³/j. Hauteur à débit nul de la pompe : ${S.cmp && S.cmp.sel >= 0 && S.cmp.p[S.cmp.sel].hmax > R.HMT ? "celle de la pompe retenue au comparateur" : "estimée à 1,45 × HMT ; retenez une pompe au comparateur pour utiliser sa vraie courbe"}. Ensoleillement réparti en sinus sur la durée du jour : par ciel variable, le résultat réel peut être plus faible.</p>`);
+        + `<p class="small muted" style="margin:6px 0 0">m³/j. Hauteur à débit nul de la pompe : ${S.cmp && S.cmp.sel >= 0 && S.cmp.p[S.cmp.sel].hmax > R.HMT ? "celle de la pompe retenue au comparateur" : "estimée à 2 × HMT ; retenez une pompe au comparateur pour utiliser sa vraie courbe"}. Ensoleillement réparti en sinus sur la durée du jour : par ciel variable, le résultat réel peut être plus faible.</p>`);
 }
 
 load();
