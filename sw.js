@@ -1,6 +1,6 @@
 /* MUPGLOBAL SARL – Pompage solaire : disponible hors connexion, mise à jour automatique quand Internet est disponible */
-const CACHE = "mupglobal-pompe-202612252230";
-const FILES = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./icon-maskable-192.png", "./icon-maskable-512.png", "./apple-touch-icon.png", "./installer.html", "./qr-installer.png"];
+const CACHE = "mupglobal-pompe-202612252315";
+const FILES = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.4efe6ec3.png", "./icon-512.85e7868c.png", "./icon-maskable-192.df87dc8d.png", "./icon-maskable-512.bd67de75.png", "./apple-touch-icon.85e2905b.png", "./installer.html", "./qr-installer.png"];
 /* cache: "reload" : la nouvelle version est téléchargée du serveur, jamais reprise du cache du navigateur */
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith("mupglobal-pompe-") && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
